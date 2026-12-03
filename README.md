@@ -29,7 +29,7 @@ Add this repository to your NixOS flake inputs and include `immurok.nixosModules
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    immurok.url = "github:<your-username>/<your-repo>";
+    immurok.url = "github:sebtech33/immurok-nix";
   };
 
   outputs = { nixpkgs, immurok, ... }: {
