@@ -21,7 +21,7 @@ This flake only exports NixOS modules (`nixosModules.default` and `nixosModules.
 
 ## Usage
 
-> ![NOTE]
+> [!NOTE]
 > The [Wiki](https://github.com/sebtech33/immurok-nix/wiki) is enabled and would recommend you to go there and look if you need help setting it up or need more references.
 
 ### 1. Import via Flake (Recommended)
