@@ -1,6 +1,6 @@
 # immurok-nixos
 
-Declarative NixOS module for **[immurok](https://github.com/immurok/app-linux-rs)** (`v0.9.4`), providing the BLE fingerprint authentication daemon, CLI/TUI, optional GUI integration, PAM rules, and declarative feature toggle enforcement.
+Declarative NixOS module for **[immurok](https://github.com/immurok/app-linux-rs)** (`v0.9.4`), providing the BLE fingerprint authentication daemon, CLI/TUI (imk, immurok-cli and immurok-cli tui), optional GUI integration (official gui application), PAM rules, and declarative feature toggle enforcement.
 
 > **Hardware Note:** `immurok` communicates over Bluetooth Low Energy (BLE). USB connection is for charging only.
 
