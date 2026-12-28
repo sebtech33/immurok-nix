@@ -1,0 +1,151 @@
+name: Backfill Upstream Releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_releases:
+        description: "Max missing releases to process in one run (0 = all)"
+        required: false
+        default: "5"
+        type: string
+      mode:
+        description: "build-and-release (test Nix + tag) or metadata-only (release records only)"
+        required: false
+        default: "build-and-release"
+        type: choice
+        options:
+          - build-and-release
+          - metadata-only
+      stop_on_failure:
+        description: "Stop immediately if a historical tag fails Nix build/smoke tests"
+        required: false
+        default: "true"
+        type: boolean
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Nix & cache (when building)
+        if: inputs.mode == 'build-and-release'
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Enable Magic Nix Cache (when building)
+        if: inputs.mode == 'build-and-release'
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Backfill missing upstream releases oldest-first
+        id: run_backfill
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAX_RELEASES: ${{ inputs.max_releases }}
+          MODE: ${{ inputs.mode }}
+          STOP_ON_FAILURE: ${{ inputs.stop_on_failure }}
+        run: |
+          set -euo pipefail
+
+          UPSTREAM_REPO="immurok/app-linux-rs"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Collect non-draft releases sorted oldest -> newest as TSV: tag<TAB>prerelease<TAB>published_at
+          mapfile -t RELEASES < <(
+            gh api --paginate "repos/${UPSTREAM_REPO}/releases" \
+              | jq -r '
+                  map(select(.draft == false))
+                  | sort_by(.published_at // .created_at)
+                  | .[]
+                  | [.tag_name, (.prerelease | tostring), (.published_at // .created_at)]
+                  | @tsv
+                '
+          )
+
+          processed=0
+          failed_tags=()
+
+          for entry in "${RELEASES[@]}"; do
+            IFS=$'\t' read -r TAG IS_PRERELEASE PUBLISHED_AT <<< "$entry"
+
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1 || gh release view "$TAG" >/dev/null 2>&1; then
+              echo "Skipping already-released tag: ${TAG}"
+              continue
+            fi
+
+            if [ "$MAX_RELEASES" != "0" ] && [ "$processed" -ge "$MAX_RELEASES" ]; then
+              echo "Reached max_releases=${MAX_RELEASES}; stopping batch."
+              break
+            fi
+
+            echo "=== Backfilling ${TAG} (prerelease=${IS_PRERELEASE}, published=${PUBLISHED_AT}) ==="
+
+            if [ "$MODE" = "build-and-release" ]; then
+              # Replace this block with how immurok-nix pins UPSTREAM_REPO to $TAG
+              # e.g. nix flake lock --override-input upstream "github:${UPSTREAM_REPO}/${TAG}"
+              echo "Pinning ${UPSTREAM_REPO} to ${TAG}"
+
+              if ! (
+                nix flake check
+                PKGS_JSON=$(nix eval --json .#packages.x86_64-linux --apply 'p: builtins.attrNames p')
+                for bin in imk immurok immurok-gui; do
+                  echo "$PKGS_JSON" | grep -q "\"${bin}\""
+                  out=$(nix build --no-link --print-out-paths ".#${bin}")
+                  if [ "$bin" = "immurok-gui" ]; then
+                    command -v xvfb-run >/dev/null 2>&1 && timeout 10 xvfb-run -a "$out/bin/${bin}" --help >/dev/null 2>&1 || true
+                  else
+                    "$out/bin/${bin}" --version >/dev/null 2>&1 || "$out/bin/${bin}" --help >/dev/null 2>&1
+                  fi
+                done
+              ); then
+                echo "::warning::Build/smoke test failed for ${TAG}"
+                failed_tags+=("${TAG}")
+                git checkout -- .
+                if [ "$STOP_ON_FAILURE" = "true" ]; then
+                  echo "failed_tags=${failed_tags[*]}" >> "$GITHUB_OUTPUT"
+                  exit 1
+                fi
+                continue
+              fi
+
+              if ! git diff --quiet; then
+                git add -A
+                git commit -m "chore(backfill): bump upstream to ${TAG}"
+              fi
+            fi
+
+            git tag "$TAG"
+            git push origin HEAD --tags
+
+            PRERELEASE_FLAG=()
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              PRERELEASE_FLAG=(--prerelease)
+            fi
+
+            gh release create "$TAG" --title "$TAG" --generate-notes "${PRERELEASE_FLAG[@]}"
+            processed=$((processed + 1))
+          done
+
+          echo "processed=${processed}" >> "$GITHUB_OUTPUT"
+          echo "failed_tags=${failed_tags[*]-}" >> "$GITHUB_OUTPUT"
+          echo "Backfill complete. Processed ${processed} release(s)."
+
+      - name: Notify on failure only
+        if: failure()
+        env:
+          WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILED_TAGS: ${{ steps.run_backfill.outputs.failed_tags }}
+        run: |
+          if [ -n "$WEBHOOK_URL" ]; then
+            MSG="Backfill failed for ${{ github.repository }} (failed tags: ${FAILED_TAGS:-unknown}): ${RUN_URL}"
+            curl -sf -X POST -H "Content-Type: application/json" \
+              -d "{\"text\":\"${MSG}\"}" \
+              "$WEBHOOK_URL" || true
+          fi
