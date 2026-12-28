@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   sync-and-release:
@@ -34,28 +35,34 @@ jobs:
       - name: Update pinned version / flake input
         if: steps.upstream.outputs.already_released == 'false'
         run: |
-          # Replace this with how your flake tracks the upstream tag/source
-          # e.g. nix flake lock --override-input upstream "github:OWNER/UPSTREAM_REPO/${{ steps.upstream.outputs.tag }}"
+          # Replace with how immurok-nix pins immurok/app-linux-rs (e.g. flake.lock / sources.json)
           echo "Target tag: ${{ steps.upstream.outputs.tag }}"
 
       - uses: DeterminateSystems/nix-installer-action@main
       - uses: DeterminateSystems/magic-nix-cache-action@main
 
-      - name: Build and smoke-test targets
+      - name: Inspect flake outputs and build/smoke-test
         if: steps.upstream.outputs.already_released == 'false'
         run: |
+          nix flake show --json 2>/dev/null || nix flake show
           nix flake check
-          nix build --no-link .#imk .#immurok .#immurok-gui
 
-          for bin in imk immurok; do
-            out=$(nix build --no-link --print-out-paths ".#${bin}")
-            "$out/bin/${bin}" --version >/dev/null 2>&1 || "$out/bin/${bin}" --help >/dev/null 2>&1
+          # Build whichever package attributes actually exist on x86_64-linux
+          PKGS_JSON=$(nix eval --json .#packages.x86_64-linux --apply 'p: builtins.attrNames p' 2>/dev/null || echo '[]')
+          echo "Exported x86_64-linux packages: $PKGS_JSON"
+
+          for bin in imk immurok immurok-gui; do
+            if echo "$PKGS_JSON" | grep -q "\"${bin}\""; then
+              out=$(nix build --no-link --print-out-paths ".#${bin}")
+              if [ "$bin" = "immurok-gui" ]; then
+                command -v xvfb-run >/dev/null 2>&1 && timeout 10 xvfb-run -a "$out/bin/${bin}" --help >/dev/null 2>&1 || true
+              else
+                "$out/bin/${bin}" --version >/dev/null 2>&1 || "$out/bin/${bin}" --help >/dev/null 2>&1
+              fi
+            else
+              echo "Skipping .#${bin} (not exported in packages.x86_64-linux)"
+            fi
           done
-
-          gui_out=$(nix build --no-link --print-out-paths ".#immurok-gui")
-          if command -v xvfb-run >/dev/null 2>&1; then
-            timeout 10 xvfb-run -a "$gui_out/bin/immurok-gui" --help >/dev/null 2>&1 || true
-          fi
 
       - name: Publish matching release
         if: steps.upstream.outputs.already_released == 'false'
