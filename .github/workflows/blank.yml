@@ -23,8 +23,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           UPSTREAM_REPO="immurok/app-linux-rs"
-          TAG=$(gh api "repos/${UPSTREAM_REPO}/releases/latest" --jq '.tag_name')
+
+          # Newest non-draft release (includes pre-releases)
+          LATEST_JSON=$(gh api --paginate "repos/${UPSTREAM_REPO}/releases" \
+            | jq -s 'flatten | map(select(.draft == false)) | sort_by(.published_at) | last')
+
+          TAG=$(echo "$LATEST_JSON" | jq -r '.tag_name')
+          IS_PRERELEASE=$(echo "$LATEST_JSON" | jq -r '.prerelease')
+
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
 
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null || gh release view "$TAG" >/dev/null 2>&1; then
             echo "already_released=true" >> "$GITHUB_OUTPUT"
@@ -44,23 +52,22 @@ jobs:
       - name: Inspect flake outputs and build/smoke-test
         if: steps.upstream.outputs.already_released == 'false'
         run: |
-          nix flake show --json 2>/dev/null || nix flake show
+          nix flake show
           nix flake check
 
-          # Build whichever package attributes actually exist on x86_64-linux
-          PKGS_JSON=$(nix eval --json .#packages.x86_64-linux --apply 'p: builtins.attrNames p' 2>/dev/null || echo '[]')
+          PKGS_JSON=$(nix eval --json .#packages.x86_64-linux --apply 'p: builtins.attrNames p')
           echo "Exported x86_64-linux packages: $PKGS_JSON"
 
           for bin in imk immurok immurok-gui; do
-            if echo "$PKGS_JSON" | grep -q "\"${bin}\""; then
-              out=$(nix build --no-link --print-out-paths ".#${bin}")
-              if [ "$bin" = "immurok-gui" ]; then
-                command -v xvfb-run >/dev/null 2>&1 && timeout 10 xvfb-run -a "$out/bin/${bin}" --help >/dev/null 2>&1 || true
-              else
-                "$out/bin/${bin}" --version >/dev/null 2>&1 || "$out/bin/${bin}" --help >/dev/null 2>&1
-              fi
+            echo "$PKGS_JSON" | grep -q "\"${bin}\"" || {
+              echo "Missing required package .#${bin}" >&2
+              exit 1
+            }
+            out=$(nix build --no-link --print-out-paths ".#${bin}")
+            if [ "$bin" = "immurok-gui" ]; then
+              command -v xvfb-run >/dev/null 2>&1 && timeout 10 xvfb-run -a "$out/bin/${bin}" --help >/dev/null 2>&1 || true
             else
-              echo "Skipping .#${bin} (not exported in packages.x86_64-linux)"
+              "$out/bin/${bin}" --version >/dev/null 2>&1 || "$out/bin/${bin}" --help >/dev/null 2>&1
             fi
           done
 
@@ -70,6 +77,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.upstream.outputs.tag }}"
+          IS_PRERELEASE="${{ steps.upstream.outputs.prerelease }}"
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -80,7 +89,13 @@ jobs:
 
           git tag "$TAG"
           git push origin HEAD --tags
-          gh release create "$TAG" --title "$TAG" --generate-notes
+
+          PRERELEASE_FLAG=()
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG=(--prerelease)
+          fi
+
+          gh release create "$TAG" --title "$TAG" --generate-notes "${PRERELEASE_FLAG[@]}"
 
       - name: Notify on failure only
         if: failure()
