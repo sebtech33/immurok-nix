@@ -49,6 +49,39 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@main
       - uses: DeterminateSystems/magic-nix-cache-action@main
 
+      - name: Bump version and hashes in modules/immurok.nix
+        if: steps.upstream.outputs.already_released == 'false'
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.upstream.outputs.tag }}"
+          VERSION="${TAG#v}"
+          FILE="modules/immurok.nix"
+
+          python3 - "$FILE" "$VERSION" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          ver = sys.argv[2]
+          txt = p.read_text()
+          txt, n1 = re.subn(r'(version\s*=\s*")[^"]+(";)', rf'\g<1>{ver}\2', txt, count=1)
+          assert n1 == 1, "Failed to update version"
+          p.write_text(txt)
+          PY
+
+          # Prefetch source tarball hash via nix-prefetch-url / store prefetch
+          SRC_HASH=$(nix --extra-experimental-features "nix-command flakes" store prefetch-file --unpack --json \
+            "https://github.com/immurok/app-linux-rs/archive/refs/tags/${TAG}.tar.gz" \
+            | jq -r '.hash')
+
+          python3 - "$FILE" "$SRC_HASH" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          h = sys.argv[2]
+          txt = p.read_text()
+          txt, n = re.subn(r'(rev\s*=\s*"v\$\{version\}";\s*hash\s*=\s*")[^"]+(";)', rf'\g<1>{h}\2', txt, count=1)
+          assert n == 1, "Failed to update src hash"
+          p.write_text(txt)
+          PY
+
       - name: Inspect flake outputs and build/smoke-test
         if: steps.upstream.outputs.already_released == 'false'
         run: |
