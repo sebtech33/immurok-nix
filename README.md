@@ -21,6 +21,7 @@ Declarative NixOS module for [Immurok linux app](https://github.com/immurok/app-
 This flake only exports NixOS modules (`nixosModules.default` and `nixosModules.immurok`) so it can be imported into an existing NixOS configuration or flake. It does not define a standalone NixOS system.
 
 <br>
+
 # Usage
 
 > [!NOTE]
