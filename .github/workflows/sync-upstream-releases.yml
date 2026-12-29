@@ -59,9 +59,12 @@ jobs:
           fi
 
       - uses: DeterminateSystems/nix-installer-action@main
+        if: steps.upstream.outputs.already_released == 'false'
       - uses: DeterminateSystems/magic-nix-cache-action@main
+        if: steps.upstream.outputs.already_released == 'false'
 
       - name: Update pinned upstream releases
+        if: steps.upstream.outputs.already_released == 'false'
         env:
           RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
           LATEST_STABLE_TAG: ${{ steps.upstream.outputs.latest_stable_tag }}
@@ -98,17 +101,6 @@ jobs:
             --expr '{ version }: let nixpkgs = builtins.getFlake "github:NixOS/nixpkgs/nixos-unstable"; system = nixpkgs.lib.nixosSystem { system = "x86_64-linux"; modules = [ ./modules/immurok.nix ({ ... }: { services.immurok = { enable = true; inherit version; }; }) ]; }; in builtins.head system.config.environment.systemPackages' \
             --argstr version "$VERSION")
           "$OUT/bin/imk" --version >/dev/null 2>&1 || "$OUT/bin/imk" --help >/dev/null 2>&1
-
-      - name: Commit release pin updates when already released
-        if: steps.upstream.outputs.already_released == 'true'
-        run: |
-          if ! git diff --quiet -- release-pins.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add release-pins.json
-            git commit -m "chore: update upstream release pins"
-            git push origin HEAD
-          fi
 
       - name: Publish matching release
         if: steps.upstream.outputs.already_released == 'false'

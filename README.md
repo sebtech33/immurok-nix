@@ -129,7 +129,7 @@ services.immurok = {
 
 Stable means the newest upstream release that is not marked as a GitHub pre-release and whose tag does not end in `-beta`. Beta means the newest release marked as a GitHub pre-release, whether or not its tag contains `-beta`. `services.immurok.version` accepts an exact pinned version with or without the leading `v`; it takes precedence over `beta`.
 
-The GitHub sync workflow runs daily at 00:30 UTC (and can also be run manually). It checks upstream releases, calculates their source and Cargo dependency hashes, updates `release-pins.json`, and publishes a wrapper release matching the newest upstream release. Pinned versions remain reproducible; the version option accepts releases listed in `release-pins.json`. Versions before `0.9.1` do not include GUI integration, so `gui` defaults to `false` for them.
+The GitHub sync workflow runs daily at 00:30 UTC (and can also be run manually). It checks upstream releases and skips the update/build/publish steps when the newest upstream tag already exists in this repository. For a new tag, it calculates source and Cargo dependency hashes, updates `release-pins.json`, builds the version, and publishes a matching wrapper release. Pinned versions remain reproducible; the version option accepts releases listed in `release-pins.json`. Versions before `0.9.1` do not include GUI integration, so `gui` defaults to `false` for them.
 
 Flake locks pin this repository to a specific commit. To receive the latest pins after CI updates the repository, update the input in your NixOS configuration with `nix flake update immurok-nix` or use an automated lock-file updater.
 
