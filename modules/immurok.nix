@@ -3,22 +3,34 @@
 let
   cfg = config.services.immurok;
 
+  releasePins = builtins.fromJSON (builtins.readFile ../release-pins.json);
+  releases = releasePins.versions;
+  requestedVersion =
+    if cfg.version == null then
+      (if cfg.beta then releasePins.latestBeta else releasePins.latestStable)
+    else
+      lib.removePrefix "v" cfg.version;
+  versionIsPinned = builtins.hasAttr requestedVersion releases;
+  selectedVersion = if versionIsPinned then requestedVersion else releasePins.latestStable;
+  selectedRelease = releases.${selectedVersion};
+  guiSupported = lib.versionAtLeast selectedVersion "0.9.1";
+
   pythonEnv = pkgs.python3.withPackages (ps: [
     ps.dbus-fast
   ]);
 
   immurokPkg = pkgs.rustPlatform.buildRustPackage rec {
     pname = "immurok";
-    version = "0.9.4";
+    version = selectedVersion;
 
     src = pkgs.fetchFromGitHub {
       owner = "immurok";
       repo = "app-linux-rs";
-      rev = "v${version}";
-      hash = "sha256-DyPXYTilZvw3XYPZTerdHP2q3uWNXGm2MAXv5BkotNg=";
+      rev = selectedRelease.tag;
+      hash = selectedRelease.srcHash;
     };
 
-    cargoHash = "sha256-iohheKYsPlw+LuZVz+900Adbr22RM4/Yqtn6K2d3oSA=";
+    cargoHash = selectedRelease.cargoHash;
     doCheck = false;
 
     nativeBuildInputs = with pkgs; [
@@ -66,17 +78,28 @@ let
       install -Dm755 pam/pam_immurok.so $out/lib/security/pam_immurok.so
 
       # D-Bus & Polkit integration
-      install -Dm644 packaging/dbus/immurok.conf $out/share/dbus-1/system.d/immurok.conf
-      install -Dm644 packaging/polkit/49-immurok.rules $out/share/polkit-1/rules.d/49-immurok.rules
-      sed "s|@HELPER_PATH@|$out/libexec/immurok/immurok-pam-helper|" scripts/com.immurok.pam-helper.policy.in \
-        > $out/share/polkit-1/actions/com.immurok.pam-helper.policy
+      if [ -f packaging/dbus/immurok.conf ]; then
+        install -Dm644 packaging/dbus/immurok.conf $out/share/dbus-1/system.d/immurok.conf
+      fi
+      if [ -f packaging/polkit/49-immurok.rules ]; then
+        install -Dm644 packaging/polkit/49-immurok.rules $out/share/polkit-1/rules.d/49-immurok.rules
+      fi
+      if [ -f scripts/com.immurok.pam-helper.policy.in ]; then
+        sed "s|@HELPER_PATH@|$out/libexec/immurok/immurok-pam-helper|" scripts/com.immurok.pam-helper.policy.in \
+          > $out/share/polkit-1/actions/com.immurok.pam-helper.policy
+      fi
 
       # Desktop entry, D-Bus activation, and icons
-      install -Dm644 packaging/com.immurok.Settings.desktop $out/share/applications/com.immurok.Settings.desktop
-      sed "s|/usr/bin/|$out/bin/|" packaging/com.immurok.Settings.service \
-        > $out/share/dbus-1/services/com.immurok.Settings.service
+      if [ -f packaging/com.immurok.Settings.desktop ]; then
+        install -Dm644 packaging/com.immurok.Settings.desktop $out/share/applications/com.immurok.Settings.desktop
+      fi
+      if [ -f packaging/com.immurok.Settings.service ]; then
+        sed "s|/usr/bin/|$out/bin/|" packaging/com.immurok.Settings.service \
+          > $out/share/dbus-1/services/com.immurok.Settings.service
+      fi
 
       for d in packaging/icons/hicolor/*/apps; do
+        [ -d "$d" ] || continue
         size="$(basename "$(dirname "$d")")"
         install -Dm644 "$d/com.immurok.Settings.png" "$out/share/icons/hicolor/$size/apps/com.immurok.Settings.png"
       done
@@ -167,9 +190,22 @@ in
   options.services.immurok = {
     enable = lib.mkEnableOption "immurok fingerprint authentication (enables CLI/TUI and daemon; BLE requires Bluetooth, USB is charging-only)";
 
+    beta = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Use the latest pinned GitHub pre-release instead of the latest pinned stable release. Ignored when services.immurok.version is set.";
+    };
+
+    version = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "0.9.5-beta";
+      description = "Pin a specific Immurok version (with or without the leading v). Overrides beta; the version must have a source and Cargo hash pinned in this module.";
+    };
+
     gui = lib.mkOption {
       type = lib.types.bool;
-      default = true;
+      default = guiSupported;
       description = "Enable immurok GUI integration (desktop entry, icons, D-Bus activation, and session agent).";
     };
 
@@ -257,6 +293,14 @@ in
       {
         assertion = polkitActive || (!cfg.pam.polkit && cfg.features.polkit != true);
         message = "Polkit is disabled (security.polkit.enable = false); disable services.immurok.pam.polkit and do not force services.immurok.features.polkit = true.";
+      }
+      {
+        assertion = cfg.version == null || versionIsPinned;
+        message = "services.immurok.version must match a version pinned in release-pins.json. Add that release's source and Cargo hashes before selecting it.";
+      }
+      {
+        assertion = !cfg.gui || guiSupported;
+        message = "The selected Immurok version predates GUI support; set services.immurok.gui = false.";
       }
     ];
 

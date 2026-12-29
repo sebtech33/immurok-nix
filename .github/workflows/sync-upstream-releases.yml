@@ -1,0 +1,149 @@
+name: Sync Upstream Releases
+
+on:
+  schedule:
+    - cron: "30 0 * * *" # Check daily at 00:30 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  sync-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check latest upstream release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          UPSTREAM_REPO="immurok/app-linux-rs"
+
+          RELEASES=$(gh api --paginate "repos/${UPSTREAM_REPO}/releases" \
+            | jq -s 'flatten | map(select(.draft == false))')
+          LATEST_JSON=$(echo "$RELEASES" | jq 'sort_by(.published_at) | last')
+
+          TAG=$(echo "$LATEST_JSON" | jq -r '.tag_name')
+          IS_PRERELEASE=$(echo "$LATEST_JSON" | jq -r '.prerelease')
+          LATEST_STABLE_TAG=$(echo "$RELEASES" | jq -r '
+            [.[] | select(.prerelease == false) | select((.tag_name | ascii_downcase | endswith("-beta")) | not)]
+            | sort_by(.published_at) | last | .tag_name // empty
+          ')
+          LATEST_BETA_TAG=$(echo "$RELEASES" | jq -r '
+            [.[] | select(.prerelease == true)]
+            | sort_by(.published_at) | last | .tag_name // empty
+          ')
+
+          test -n "$LATEST_STABLE_TAG" || { echo "No stable upstream release found" >&2; exit 1; }
+
+          {
+            echo "tag=$TAG"
+            echo "prerelease=$IS_PRERELEASE"
+            echo "latest_stable_tag=$LATEST_STABLE_TAG"
+            echo "latest_beta_tag=$LATEST_BETA_TAG"
+            echo "release_tags<<UPSTREAM_RELEASE_TAGS"
+            echo "$RELEASES" | jq -r '.[].tag_name'
+            echo "UPSTREAM_RELEASE_TAGS"
+          } >> "$GITHUB_OUTPUT"
+
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null || gh release view "$TAG" >/dev/null 2>&1; then
+            echo "already_released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Update pinned upstream releases
+        env:
+          RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
+          LATEST_STABLE_TAG: ${{ steps.upstream.outputs.latest_stable_tag }}
+          LATEST_BETA_TAG: ${{ steps.upstream.outputs.latest_beta_tag }}
+          UPSTREAM_RELEASE_TAGS: ${{ steps.upstream.outputs.release_tags }}
+        run: |
+          set -euo pipefail
+          args=(
+            --tag "$RELEASE_TAG"
+            --latest-stable-tag "$LATEST_STABLE_TAG"
+          )
+          while IFS= read -r tag; do
+            if [ -n "$tag" ]; then
+              args+=(--tag "$tag")
+            fi
+          done <<< "$UPSTREAM_RELEASE_TAGS"
+          if [ -n "$LATEST_BETA_TAG" ]; then
+            args+=(--latest-beta-tag "$LATEST_BETA_TAG")
+          fi
+          python3 scripts/update-release-pins.py "${args[@]}"
+
+      - name: Check flake and build upstream version
+        if: steps.upstream.outputs.already_released == 'false'
+        env:
+          RELEASE_VERSION: ${{ steps.upstream.outputs.tag }}
+        run: |
+          set -euo pipefail
+          nix flake show
+          nix flake check
+
+          VERSION="${RELEASE_VERSION#v}"
+          OUT=$(nix --extra-experimental-features "nix-command flakes" build \
+            --impure --no-link --print-out-paths \
+            --expr '{ version }: let nixpkgs = builtins.getFlake "github:NixOS/nixpkgs/nixos-unstable"; system = nixpkgs.lib.nixosSystem { system = "x86_64-linux"; modules = [ ./modules/immurok.nix ({ ... }: { services.immurok = { enable = true; inherit version; }; }) ]; }; in builtins.head system.config.environment.systemPackages' \
+            --argstr version "$VERSION")
+          "$OUT/bin/imk" --version >/dev/null 2>&1 || "$OUT/bin/imk" --help >/dev/null 2>&1
+
+      - name: Commit release pin updates when already released
+        if: steps.upstream.outputs.already_released == 'true'
+        run: |
+          if ! git diff --quiet -- release-pins.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add release-pins.json
+            git commit -m "chore: update upstream release pins"
+            git push origin HEAD
+          fi
+
+      - name: Publish matching release
+        if: steps.upstream.outputs.already_released == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.upstream.outputs.tag }}"
+          IS_PRERELEASE="${{ steps.upstream.outputs.prerelease }}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git diff --quiet; then
+            git add -A
+            git commit -m "chore: bump upstream to ${TAG}"
+          fi
+
+          git tag "$TAG"
+          git push origin HEAD --tags
+
+          PRERELEASE_FLAG=()
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG=(--prerelease)
+          fi
+
+          gh release create "$TAG" --title "$TAG" --generate-notes "${PRERELEASE_FLAG[@]}"
+
+      - name: Notify on failure only
+        if: failure()
+        env:
+          WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$WEBHOOK_URL" ]; then
+            curl -sf -X POST -H "Content-Type: application/json" \
+              -d "{\"text\":\"Release sync failed for ${{ github.repository }}: ${RUN_URL}\"}" \
+              "$WEBHOOK_URL" || true
+          fi

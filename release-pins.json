@@ -1,0 +1,76 @@
+{
+  "latestBeta": "0.9.7-beta",
+  "latestStable": "0.9.6",
+  "versions": {
+    "0.2.0": {
+      "cargoHash": "sha256-hjPZlmQVILJyAAbVXZg2xBMVKpBLUZficwBvpxDC0IU=",
+      "srcHash": "sha256-j5YKoGwrWjBvAUnP/M0PqBTKAEc8V0xX05jNZcZKUk4=",
+      "tag": "0.2.0"
+    },
+    "0.3.0": {
+      "cargoHash": "sha256-VET7733yaTW8mlv6oJWyY6AMHrv8tcgrv2WHxfOCocI=",
+      "srcHash": "sha256-enifuOGAGgU8aoonU/kgttRhY5YGagUBaFvAa+xmGjM=",
+      "tag": "0.3.0"
+    },
+    "0.3.1": {
+      "cargoHash": "sha256-RIJ5hWeETlgEll1dvPS7dJa/KS46XnM7G57sE3sbRVg=",
+      "srcHash": "sha256-4rF3VEmGT99YXTVA0RPezWAUtiCn5/BmHh4FLpmonVM=",
+      "tag": "0.3.1"
+    },
+    "0.4.0": {
+      "cargoHash": "sha256-xJsh+LnckFw11NE0uT6m0FTGur8l6h5ZkrXkZUrPuuA=",
+      "srcHash": "sha256-2Fqv9fgrKsbrj6X1hbbIWIU4JRg7468BN9EeTmXw9ZM=",
+      "tag": "0.4.0"
+    },
+    "0.5.0": {
+      "cargoHash": "sha256-q4qA0dx8xTuTYM9OmEWS3bdr1BcmIFmM65W2kPg5uO8=",
+      "srcHash": "sha256-0Hi4g6+g/2yVdjSLQE+aWzg5L9fiZgg9K9x+Rp/O7JI=",
+      "tag": "0.5.0"
+    },
+    "0.6.0": {
+      "cargoHash": "sha256-MdEKStcOhPjOy2/GXR1vvJjOyxjaGJf7cd2SWmlg6Es=",
+      "srcHash": "sha256-JuE2LontvmrXFUFIEDfIu2ZG8V9NqisaR99a6i92bng=",
+      "tag": "0.6.0"
+    },
+    "0.9.1": {
+      "cargoHash": "sha256-Fa96UZK8Xyn+XBVKAygeeQ2vYAy1g5GH17RsXavln2Y=",
+      "srcHash": "sha256-zcEcY0djGDgy2OYCOsYme0RTSZmPGqGrt2975v3+T3Y=",
+      "tag": "v0.9.1"
+    },
+    "0.9.2": {
+      "cargoHash": "sha256-qWwUblyCxp6AUGF5Q1t4cW/cwVLKr50q9A9AW67ua5k=",
+      "srcHash": "sha256-0XTzlc1e6IWjHD8caD09cqYZ1hlbMczxRU7sbf3xbY4=",
+      "tag": "v0.9.2"
+    },
+    "0.9.3": {
+      "cargoHash": "sha256-xqLfpRxP2KsKfY/JFhV1AH3biadJ9V2vxlyvuEK1oZI=",
+      "srcHash": "sha256-4KsrNElrWVGbGs9V4fV/s882W3x61/ecB5arhjw1Hnw=",
+      "tag": "v0.9.3"
+    },
+    "0.9.4": {
+      "cargoHash": "sha256-iohheKYsPlw+LuZVz+900Adbr22RM4/Yqtn6K2d3oSA=",
+      "srcHash": "sha256-DyPXYTilZvw3XYPZTerdHP2q3uWNXGm2MAXv5BkotNg=",
+      "tag": "v0.9.4"
+    },
+    "0.9.5-beta": {
+      "cargoHash": "sha256-n+nCB1Pux+iQvhalZI31DUH/iedX0fWLWRLCxtzH00w=",
+      "srcHash": "sha256-buFmAEOkUQ8gOHOJwMRnmAAgNamNCX3imtAZwvYiHqs=",
+      "tag": "v0.9.5-beta"
+    },
+    "0.9.6": {
+      "cargoHash": "sha256-FNaC6o1+T4gKitPDq5eIeLcZ9Gav6oSn1bhIhYiL4CM=",
+      "srcHash": "sha256-+C8mFJLsmQ2OWh3iOgJjfG0Kl2SMFdX0KST96+EdKfg=",
+      "tag": "v0.9.6"
+    },
+    "0.9.6-beta": {
+      "cargoHash": "sha256-X3nXmaEC4ohlZv/TG7dpfi4exe4hSjA916G+SayxED4=",
+      "srcHash": "sha256-c1ZsnsBNkUTJSfwYuskCOQOgIW7ZTynu0r+mU6nfJwE=",
+      "tag": "v0.9.6-beta"
+    },
+    "0.9.7-beta": {
+      "cargoHash": "sha256-YJ6VoNALSqdRDWJjf+okLv+YUZS2e6WUfpyshEajCqA=",
+      "srcHash": "sha256-4KcwmXgPxRqFMlRLqdTU6/f36XSl7g7IWNyQ7TFPwcc=",
+      "tag": "v0.9.7-beta"
+    }
+  }
+}

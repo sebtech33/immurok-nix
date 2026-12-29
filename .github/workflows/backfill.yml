@@ -56,11 +56,24 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          RELEASES_JSON=$(gh api --paginate "repos/${UPSTREAM_REPO}/releases" \
+            | jq -s 'flatten | map(select(.draft == false))')
+
+          LATEST_STABLE_TAG=$(echo "$RELEASES_JSON" | jq -r '
+            [.[] | select(.prerelease == false) | select((.tag_name | ascii_downcase | endswith("-beta")) | not)]
+            | sort_by(.published_at // .created_at) | last | .tag_name // empty
+          ')
+          LATEST_BETA_TAG=$(echo "$RELEASES_JSON" | jq -r '
+            [.[] | select(.prerelease == true)]
+            | sort_by(.published_at // .created_at) | last | .tag_name // empty
+          ')
+          test -n "$LATEST_STABLE_TAG" || { echo "No stable upstream release found" >&2; exit 1; }
+
           # Collect non-draft releases sorted oldest -> newest as TSV: tag<TAB>prerelease<TAB>published_at
           mapfile -t RELEASES < <(
-            gh api --paginate "repos/${UPSTREAM_REPO}/releases" \
+            echo "$RELEASES_JSON" \
               | jq -r '
-                  map(select(.draft == false))
+                  .
                   | sort_by(.published_at // .created_at)
                   | .[]
                   | [.tag_name, (.prerelease | tostring), (.published_at // .created_at)]
@@ -87,22 +100,20 @@ jobs:
             echo "=== Backfilling ${TAG} (prerelease=${IS_PRERELEASE}, published=${PUBLISHED_AT}) ==="
 
             if [ "$MODE" = "build-and-release" ]; then
-              # Replace this block with how immurok-nix pins UPSTREAM_REPO to $TAG
-              # e.g. nix flake lock --override-input upstream "github:${UPSTREAM_REPO}/${TAG}"
-              echo "Pinning ${UPSTREAM_REPO} to ${TAG}"
+              pin_args=(--tag "$TAG" --latest-stable-tag "$LATEST_STABLE_TAG")
+              if [ -n "$LATEST_BETA_TAG" ]; then
+                pin_args+=(--latest-beta-tag "$LATEST_BETA_TAG")
+              fi
+              python3 scripts/update-release-pins.py "${pin_args[@]}"
 
               if ! (
                 nix flake check
-                PKGS_JSON=$(nix eval --json .#packages.x86_64-linux --apply 'p: builtins.attrNames p')
-                for bin in imk immurok immurok-gui; do
-                  echo "$PKGS_JSON" | grep -q "\"${bin}\""
-                  out=$(nix build --no-link --print-out-paths ".#${bin}")
-                  if [ "$bin" = "immurok-gui" ]; then
-                    command -v xvfb-run >/dev/null 2>&1 && timeout 10 xvfb-run -a "$out/bin/${bin}" --help >/dev/null 2>&1 || true
-                  else
-                    "$out/bin/${bin}" --version >/dev/null 2>&1 || "$out/bin/${bin}" --help >/dev/null 2>&1
-                  fi
-                done
+                VERSION="${TAG#v}"
+                OUT=$(nix --extra-experimental-features "nix-command flakes" build \
+                  --impure --no-link --print-out-paths \
+                  --expr '{ version }: let nixpkgs = builtins.getFlake "github:NixOS/nixpkgs/nixos-unstable"; system = nixpkgs.lib.nixosSystem { system = "x86_64-linux"; modules = [ ./modules/immurok.nix ({ ... }: { services.immurok = { enable = true; inherit version; }; }) ]; }; in builtins.head system.config.environment.systemPackages' \
+                  --argstr version "$VERSION")
+                "$OUT/bin/imk" --version >/dev/null 2>&1 || "$OUT/bin/imk" --help >/dev/null 2>&1
               ); then
                 echo "::warning::Build/smoke test failed for ${TAG}"
                 failed_tags+=("${TAG}")

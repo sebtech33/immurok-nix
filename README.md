@@ -1,28 +1,30 @@
 # immurok-nixos
 
-Declarative NixOS module for **[immurok](https://github.com/immurok/app-linux-rs)** (`v0.9.4`), providing the BLE fingerprint authentication daemon, CLI/TUI (imk, immurok-cli and immurok-cli tui), optional GUI integration (official gui application), PAM rules, and declarative feature toggle enforcement.
+Declarative NixOS module for [Immurok linux app](https://github.com/immurok/app-linux-rs), providing the BLE fingerprint authentication daemon, CLI/TUI (imk, immurok-cli and immurok-cli tui), optional GUI integration (official gui application), PAM rules, and declarative feature toggle enforcement.<br>
 
-> **Hardware Note:** `immurok` communicates over Bluetooth Low Energy (BLE). USB connection is for charging only.
+> **Hardware Note:** `Immurok IK-1` communicates over Bluetooth Low Energy (BLE). USB-C connection is for charging only.
 
----
+<br>
 
-## Repository Structure
+# Repository Structure
 
 ```text
 .
 ├── flake.nix
-└── modules/
-    └── immurok.nix
+├── release-pins.json
+├── modules/
+│   └── immurok.nix
+└── scripts/
+    └── update-release-pins.py
 ```
 
 This flake only exports NixOS modules (`nixosModules.default` and `nixosModules.immurok`) so it can be imported into an existing NixOS configuration or flake. It does not define a standalone NixOS system.
 
----
-
-## Usage
+<br>
+# Usage
 
 > [!NOTE]
-> The [Wiki](https://github.com/sebtech33/immurok-nix/wiki) is enabled and would recommend you to go there and look if you need help setting it up or need more references.
+> The [Wiki](https://github.com/sebtech33/immurok-nix/wiki) is enabled and would recommend you to go there and look if you need help setting it up or need more references/help.
 
 ### 1. Import via Flake (Recommended)
 
@@ -32,14 +34,14 @@ Add this repository to your NixOS flake inputs and include `immurok.nixosModules
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    immurok.url = "github:sebtech33/immurok-nix";
+    immurok-nix.url = "github:sebtech33/immurok-nix";
   };
 
-  outputs = { nixpkgs, immurok, ... }: {
+  outputs = { nixpkgs, immurok-nix, ... }: {
     nixosConfigurations.<your-hostname> = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
-        immurok.nixosModules.default
+        immurok-nix.nixosModules.default
         ./configuration.nix
       ];
     };
@@ -70,6 +72,8 @@ You can also copy `modules/immurok.nix` directly into your NixOS configuration d
   services.immurok = {
     enable = true;
     gui = true;
+    # beta = true; # Use the latest GitHub pre-release.
+    # version = "0.9.5-beta"; # Pin an exact release; overrides beta.
 
     features = {
       sudo = true;
@@ -107,7 +111,27 @@ All options live under `services.immurok`.
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `services.immurok.enable` | `bool` | `false` | Enables the `immurok` module, installs CLI/TUI tools, sets up the isolated `immurok` system user and state/log/runtime directories, and runs `immurok-daemon`. Sets `hardware.bluetooth.enable = lib.mkDefault true` (BLE is required; USB is charging-only) and `security.polkit.enable = lib.mkDefault true`. |
-| `services.immurok.gui` | `bool` | `true` | Enables GUI integration: desktop entry, icons, D-Bus activation service (`com.immurok.Settings.service`), and the `immurok-agent` systemd user service (`immurok-session-agent`). Set to `false` for headless or CLI/TUI-only setups. |
+| `services.immurok.beta` | `bool` | `false` | `false` uses the latest pinned stable release; `true` uses the latest pinned GitHub pre-release. Pre-release status is based on GitHub metadata, not the version suffix. Ignored when `services.immurok.version` is set. |
+| `services.immurok.version` | `nullOr str` | `null` | Select an exact pinned version, with or without the leading `v` (for example, `"0.9.5-beta"`). Overrides `beta`. |
+| `services.immurok.gui` | `bool` | `true` for Immurok `0.9.1+`; `false` for earlier versions | Enables GUI integration: desktop entry, icons, D-Bus activation service (`com.immurok.Settings.service`), and the `immurok-agent` systemd user service (`immurok-session-agent`). Set to `false` for headless or CLI/TUI-only setups. |
+
+### Version selection and automatic updates
+
+```nix
+services.immurok = {
+  enable = true;
+
+  # Default: latest pinned stable version.
+  # beta = true; # Latest pinned GitHub pre-release; suffix does not matter.
+  # version = "0.9.5-beta"; # Exact pinned version; overrides beta.
+};
+```
+
+Stable means the newest upstream release that is not marked as a GitHub pre-release and whose tag does not end in `-beta`. Beta means the newest release marked as a GitHub pre-release, whether or not its tag contains `-beta`. `services.immurok.version` accepts an exact pinned version with or without the leading `v`; it takes precedence over `beta`.
+
+The GitHub sync workflow runs daily at 00:30 UTC (and can also be run manually). It checks upstream releases, calculates their source and Cargo dependency hashes, updates `release-pins.json`, and publishes a wrapper release matching the newest upstream release. Pinned versions remain reproducible; the version option accepts releases listed in `release-pins.json`. Versions before `0.9.1` do not include GUI integration, so `gui` defaults to `false` for them.
+
+Flake locks pin this repository to a specific commit. To receive the latest pins after CI updates the repository, update the input in your NixOS configuration with `nix flake update immurok-nix` or use an automated lock-file updater.
 
 ### Feature Toggles (`services.immurok.features.*`)
 
@@ -158,6 +182,17 @@ Each feature option maps to a key in `/var/lib/immurok/settings.json` and accept
    ```bash
    systemctl --user status immurok-agent.service
    ```
+
+# Test Environment
+**NixOS Version:**
+- 27.05.20261201.c555305 (Axolotl)
+
+**Immurok app-linux-rs Version:**
+- 0.9.4
+
+**Immurok IK-1 Firmware:**
+- 1.9.3
+- 1.9.0
 
 ---
 
